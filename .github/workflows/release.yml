@@ -1,0 +1,67 @@
+name: Build and release
+
+# Produces a self-contained Linux executable and attaches it to a GitHub Release.
+# Trigger it by pushing a version tag (git tag v0.1.0 && git push origin v0.1.0),
+# or run it by hand from the Actions tab (Run workflow).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create (e.g. v0.1.0)"
+        required: true
+
+permissions:
+  contents: write        # needed to create the release and upload the asset
+
+jobs:
+  build-linux:
+    # Built on 22.04 (glibc 2.35) so the binary also runs on newer distros.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Qt's xcb platform plugin needs these at runtime; installing them here lets
+      # PyInstaller bundle them so the executable is self-contained.
+      - name: Install Qt runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb-cursor0 libxcb-xinerama0 libxkbcommon-x11-0 \
+            libegl1 libgl1 libdbus-1-3
+
+      - name: Install project and build tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          pip install pyinstaller
+
+      - name: Run tests
+        run: |
+          pip install pytest pyftpdlib wsgidav cheroot "moto[server]"
+          QT_QPA_PLATFORM=offscreen pytest -q
+
+      - name: Build executable
+        run: pyinstaller --clean --noconfirm FileJunction.spec
+
+      - name: Package
+        run: |
+          cd dist
+          chmod +x FileJunction-x86_64
+          tar -czf FileJunction-${GITHUB_REF_NAME:-manual}-linux-x86_64.tar.gz FileJunction-x86_64
+          sha256sum FileJunction-x86_64 FileJunction-*.tar.gz > SHA256SUMS.txt
+
+      - name: Create release and upload assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: FileJunction ${{ github.event.inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: |
+            dist/FileJunction-x86_64
+            dist/FileJunction-*.tar.gz
+            dist/SHA256SUMS.txt
