@@ -8,6 +8,7 @@ for pkg in ("botocore", "boto3"):
     d, b, h = collect_all(pkg)
     datas += d; binaries += b; hiddenimports += h
 hiddenimports += collect_submodules("impacket")
+hiddenimports += ["socks", "sockshandler"]        # PySocks, imported lazily for proxy chains
 
 a = Analysis(
     ["pyi_entry.py"],

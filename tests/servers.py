@@ -105,6 +105,169 @@ class SFTPTestServer:
         self.sock.close()
 
 
+# ---------------- SSH jump host (direct-tcpip forwarding), for proxy-chain tests ----------------
+def _pump(a, b):
+    def copy(src, dst):
+        try:
+            while True:
+                data = src.recv(32768)
+                if not data:
+                    break
+                dst.sendall(data)
+        except OSError:
+            pass
+        finally:
+            for s in (a, b):
+                try:
+                    s.close()
+                except Exception:
+                    pass
+    threading.Thread(target=copy, args=(a, b), daemon=True).start()
+    threading.Thread(target=copy, args=(b, a), daemon=True).start()
+
+
+class _ForwardAuth(ServerInterface):
+    def __init__(self):
+        self.dests = {}
+
+    def check_auth_password(self, u, p):
+        return paramiko.AUTH_SUCCESSFUL if (u, p) == ("jump", "jpw") else paramiko.AUTH_FAILED
+
+    def get_allowed_auths(self, u):
+        return "password"
+
+    def check_channel_request(self, kind, chanid):
+        return paramiko.OPEN_SUCCEEDED
+
+    def check_channel_direct_tcpip_request(self, chanid, origin, destination):
+        self.dests[chanid] = destination
+        return paramiko.OPEN_SUCCEEDED
+
+
+class JumpServer:
+    """An SSH server that only authenticates and forwards direct-tcpip channels to their destination,
+    so it can stand in for a bastion / jump host in a proxy chain."""
+    def __init__(self):
+        self.host_key = paramiko.RSAKey.generate(2048)
+        self.sock = socket.socket()
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(5)
+        self.port = self.sock.getsockname()[1]
+        self._stop = False
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        while not self._stop:
+            try:
+                c, _ = self.sock.accept()
+            except OSError:
+                return
+            t = paramiko.Transport(c)
+            t.add_server_key(self.host_key)
+            auth = _ForwardAuth()
+            try:
+                t.start_server(server=auth)
+            except Exception:
+                continue
+            threading.Thread(target=self._forward_loop, args=(t, auth), daemon=True).start()
+
+    def _forward_loop(self, t, auth):
+        while t.is_active():
+            chan = t.accept(5)
+            if chan is None:
+                continue
+            dest = auth.dests.get(chan.get_id())
+            if not dest:
+                chan.close()
+                continue
+            try:
+                upstream = socket.create_connection(dest, timeout=10)
+            except OSError:
+                chan.close()
+                continue
+            _pump(chan, upstream)
+
+    def stop(self):
+        self._stop = True
+        self.sock.close()
+
+
+# ---------------- SOCKS5 proxy (CONNECT), for proxy-chain tests ----------------
+class Socks5Server:
+    """Minimal SOCKS5 CONNECT proxy. Supports no-auth and username/password (user 'sx' / pass 'spw')."""
+    def __init__(self, require_auth: bool = False):
+        self.require_auth = require_auth
+        self.sock = socket.socket()
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(5)
+        self.port = self.sock.getsockname()[1]
+        self._stop = False
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        while not self._stop:
+            try:
+                c, _ = self.sock.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._handle, args=(c,), daemon=True).start()
+
+    def _recvn(self, s, n):
+        buf = b""
+        while len(buf) < n:
+            chunk = s.recv(n - len(buf))
+            if not chunk:
+                raise OSError("short read")
+            buf += chunk
+        return buf
+
+    def _handle(self, c):
+        try:
+            ver, nm = self._recvn(c, 2)
+            methods = self._recvn(c, nm)
+            if self.require_auth:
+                if 0x02 not in methods:
+                    c.sendall(b"\x05\xff"); c.close(); return
+                c.sendall(b"\x05\x02")
+                self._recvn(c, 1)                                   # auth version
+                ulen = self._recvn(c, 1)[0]; user = self._recvn(c, ulen)
+                plen = self._recvn(c, 1)[0]; pwd = self._recvn(c, plen)
+                ok = (user, pwd) == (b"sx", b"spw")
+                c.sendall(b"\x01" + (b"\x00" if ok else b"\x01"))
+                if not ok:
+                    c.close(); return
+            else:
+                c.sendall(b"\x05\x00")
+            ver, cmd, _rsv, atyp = self._recvn(c, 4)
+            if atyp == 1:
+                host = socket.inet_ntoa(self._recvn(c, 4))
+            elif atyp == 3:
+                ln = self._recvn(c, 1)[0]; host = self._recvn(c, ln).decode()
+            else:
+                host = socket.inet_ntop(socket.AF_INET6, self._recvn(c, 16))
+            port = int.from_bytes(self._recvn(c, 2), "big")
+            if cmd != 1:
+                c.sendall(b"\x05\x07\x00\x01\x00\x00\x00\x00\x00\x00"); c.close(); return
+            try:
+                upstream = socket.create_connection((host, port), timeout=10)
+            except OSError:
+                c.sendall(b"\x05\x05\x00\x01\x00\x00\x00\x00\x00\x00"); c.close(); return
+            bnd = upstream.getsockname()
+            c.sendall(b"\x05\x00\x00\x01" + socket.inet_aton(bnd[0]) + bnd[1].to_bytes(2, "big"))
+            _pump(c, upstream)
+        except OSError:
+            try:
+                c.close()
+            except Exception:
+                pass
+
+    def stop(self):
+        self._stop = True
+        self.sock.close()
+
+
 # ---------------- FTP ----------------
 def start_ftp(root: str):
     from pyftpdlib.authorizers import DummyAuthorizer

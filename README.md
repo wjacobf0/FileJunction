@@ -50,6 +50,21 @@ Paste an address into the sidebar search or the connection editor to prefill it,
 right-click > Properties) opens details and *Check my access*, which asks the server directly what
 you can read and edit.
 
+**Proxy chains:** a connection can be routed through an ordered chain of hops set in the connection
+editor (the *Proxy chain* section). Each hop is either an **SSH jump host** (ProxyJump — chain as
+many as you like) or a **SOCKS5 / SOCKS4 / HTTP** proxy. A SOCKS/HTTP proxy must come first; SSH
+jump hosts follow it. Each hop keeps its own credentials. Support by protocol:
+
+| Protocol | Proxy chains |
+| --- | --- |
+| SFTP, SSH | Full chains: a leading SOCKS/HTTP proxy and any number of SSH jump hosts |
+| SMB | Full chains, tunneled through a local port-forward |
+| WebDAV, S3 | A single SOCKS5/SOCKS4/HTTP proxy (no SSH jump hosts) |
+| FTP/FTPS | Not supported — its separate data connections can't be tunneled reliably |
+
+For SSH terminals the chain becomes `ssh -J` jump options (and a `ProxyCommand` for a leading SOCKS
+proxy).
+
 **Secrets:** saved passwords and NTLM hashes are kept in `~/.config/filejunction/secrets.json`
 (plain text, mode 0600), separate from `connections.json`. Neither file is committed.
 

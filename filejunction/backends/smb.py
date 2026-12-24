@@ -67,11 +67,26 @@ class SMBBackend(FileBackend):
     def __init__(self, conn: Connection, secrets: dict):
         self.conn, self.secrets = conn, secrets
         self.smb: SMBConnection | None = None
+        self._forward = None
 
     def connect(self):
         c, s = self.conn, self.secrets
+        host, port = c.host, c.effective_port
+        if c.proxy_chain:
+            # impacket needs a host:port, so tunnel through the chain via a local forwarder.
+            from ..proxy import PortForwarder, ProxyError, open_chain_socket
+            # Validate the chain once up front so an untrusted host key, bad proxy auth or an
+            # unreachable hop surfaces here (and host-key prompts work) instead of as a NetBIOS timeout.
+            try:
+                probe, probe_close = open_chain_socket(c.hops, self.secrets, c.host, c.effective_port)
+                probe_close()
+            except ProxyError as e:
+                raise BackendError(str(e)) from e
+            self._forward = PortForwarder(c.hops, self.secrets, c.host, c.effective_port)
+            host, port = "127.0.0.1", self._forward.port
         try:
-            smb = SMBConnection(c.host, c.host, sess_port=c.effective_port, timeout=15)
+            # remoteName stays the real host (SMB uses it for the session), but we dial host:port.
+            smb = SMBConnection(c.host, host, sess_port=port, timeout=20)
         except (OSError, socket.error) as e:
             raise BackendError(f"Could not reach {c.host}:{c.effective_port} ({e})") from e
         auth = Auth(c.auth)
@@ -92,6 +107,8 @@ class SMBBackend(FileBackend):
             self.smb and self.smb.close()
         except Exception:
             pass
+        if self._forward:
+            self._forward.close()
 
     def _split(self, path: str) -> tuple[str, str]:
         parts = [p for p in path.split("/") if p]

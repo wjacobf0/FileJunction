@@ -29,8 +29,14 @@ class S3Backend(FileBackend):
         if self.conn.username:
             kw.update(aws_access_key_id=self.conn.username,
                       aws_secret_access_key=self.secrets.get("secret_key") or self.secrets.get("password", ""))
-        self.c = boto3.client("s3", config=Config(signature_version="s3v4", connect_timeout=15,
-                                                   retries={"max_attempts": 2}), **kw)
+        cfg = dict(signature_version="s3v4", connect_timeout=15, retries={"max_attempts": 2})
+        if self.conn.proxy_chain:
+            from ..proxy import socks_proxy_url
+            url = socks_proxy_url(self.conn.hops, self.secrets)
+            if not url:
+                raise BackendError("S3 supports only a single SOCKS5/SOCKS4/HTTP proxy, not SSH jump chains.")
+            cfg["proxies"] = {"http": url, "https": url}
+        self.c = boto3.client("s3", config=Config(**cfg), **kw)
         try:
             self.c.list_buckets()
         except ClientError as e:

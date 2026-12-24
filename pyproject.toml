@@ -3,7 +3,7 @@ name = "filejunction"
 version = "0.1.0"
 description = "A friendly connection manager and dual-pane file browser for SSH/SFTP, SMB, FTP, WebDAV, S3, RDP and VNC"
 requires-python = ">=3.10"
-dependencies = ["PySide6-Essentials>=6.6", "paramiko>=3.4", "impacket>=0.11", "requests>=2.31", "boto3>=1.34"]
+dependencies = ["PySide6-Essentials>=6.6", "paramiko>=3.4", "impacket>=0.11", "requests>=2.31", "boto3>=1.34", "PySocks>=1.7"]
 
 [project.scripts]
 filejunction = "filejunction.__main__:main"

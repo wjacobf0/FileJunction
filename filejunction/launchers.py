@@ -18,8 +18,27 @@ class LaunchError(Exception):
     pass
 
 
+def _jump_spec(conn: Connection) -> tuple[list[str], list[str]]:
+    """Translate the proxy chain into ssh options: SSH hops become -J jumps, a leading SOCKS/HTTP
+    proxy becomes a ProxyCommand on the first SSH hop (or on the target if there are no SSH hops)."""
+    jumps, pre = [], []
+    for h in conn.hops:
+        if h.hop_type.is_ssh:
+            who = f"{h.username}@" if h.username else ""
+            jumps.append(f"{who}{h.host}:{h.effective_port}")
+        else:
+            # ssh reaches the proxy with netcat's SOCKS/HTTP support (-x for SOCKS, -X for proxy kind).
+            kind = {"socks5": "5", "socks4": "4", "http": "connect"}[h.type]
+            pre = ["-o", f"ProxyCommand=nc -X {kind} -x {h.host}:{h.effective_port} %h %p"]
+    opts = []
+    if jumps:
+        opts += ["-J", ",".join(jumps)]
+    return opts, pre
+
+
 def ssh_command(conn: Connection) -> list[str]:
-    cmd = ["ssh", "-p", str(conn.effective_port)]
+    jumps, pre = _jump_spec(conn)
+    cmd = ["ssh", "-p", str(conn.effective_port)] + jumps + pre
     if Auth(conn.auth) == Auth.KEY and conn.key_file:
         cmd += ["-i", os.path.expanduser(conn.key_file)]
     cmd.append(f"{conn.username}@{conn.host}" if conn.username else conn.host)

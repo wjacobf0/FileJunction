@@ -10,9 +10,17 @@ import json
 import os
 from pathlib import Path
 
+import re
+
 from .models import Connection
 
 SECRET_FIELDS = ("password", "ntlm_hash", "passphrase", "secret_key")
+# Per-hop secrets are stored flat, keyed "hop0_password" / "hop0_passphrase" etc.
+_HOP_SECRET = re.compile(r"^hop\d+_(password|passphrase)$")
+
+
+def is_secret_key(k: str) -> bool:
+    return k in SECRET_FIELDS or bool(_HOP_SECRET.match(k))
 
 
 def config_dir() -> Path:
@@ -79,7 +87,7 @@ class ConnectionStore:
         return dict(self._read_secrets().get(conn_id, {}))
 
     def set_secrets(self, conn_id: str, secrets: dict) -> None:
-        secrets = {k: v for k, v in secrets.items() if k in SECRET_FIELDS and v}
+        secrets = {k: v for k, v in secrets.items() if is_secret_key(k) and v}
         allsec = self._read_secrets()
         if secrets:
             allsec[conn_id] = secrets

@@ -62,6 +62,8 @@ class ConnectionEditor(QDialog):
         self.tags = QLineEdit()
         self.tags.setPlaceholderText("work, nas, … (comma separated)")
         self.fav = QCheckBox("Show in Favorites")
+        from .proxy_editor import ProxyChainEditor
+        self.chain = ProxyChainEditor()
 
         self.form = f = QFormLayout()
         self.rows = {}
@@ -83,6 +85,7 @@ class ConnectionEditor(QDialog):
         add("endpoint", "Endpoint", self.endpoint)
         add("region", "Region", self.region)
         add("tls", "", self.tls)
+        add("chain", "Proxy chain", self.chain)
         add("tags", "Tags", self.tags)
         add("fav", "", self.fav)
         self.secret_label = f.labelForField(self.secret)
@@ -133,6 +136,7 @@ class ConnectionEditor(QDialog):
         sf = secret_field(c.proto, Auth(c.auth))
         self.secret.setText(secrets.get(sf[0], "") if sf else "")
         self._secrets_all = dict(secrets)
+        self.chain.load(c.hops, secrets)
         self._update_visibility()
 
     def _fill_auth(self, proto: Protocol, current: str | None = None):
@@ -162,10 +166,14 @@ class ConnectionEditor(QDialog):
             "domain": p in (Protocol.SMB, Protocol.RDP), "share": p in (Protocol.SMB, Protocol.S3),
             "path": p in (Protocol.SFTP, Protocol.SMB, Protocol.FTP, Protocol.FTPS, Protocol.WEBDAV),
             "endpoint": p == Protocol.S3, "region": p == Protocol.S3, "tls": p == Protocol.WEBDAV,
+            # FTP's data connections can't be tunneled; RDP/VNC launch externally. Everything else can chain.
+            "chain": p in (Protocol.SFTP, Protocol.SSH, Protocol.SMB, Protocol.WEBDAV, Protocol.S3),
             "tags": True, "fav": True,
         }
         for k, row in self.rows.items():
             self.form.setRowVisible(row, show[k])
+        self.form.labelForField(self.chain).setText(
+            "Proxy chain" if p in (Protocol.SFTP, Protocol.SSH, Protocol.SMB) else "SOCKS/HTTP proxy")
         if sf:
             self.secret_label.setText(sf[1])
         self.share.parent()  # noqa
@@ -214,20 +222,24 @@ class ConnectionEditor(QDialog):
         elif p == Protocol.WEBDAV:
             opts = {"tls": self.tls.isChecked(), "base_path": self.path.text().strip() or "/"}
         path = "/" if p == Protocol.WEBDAV else (self.path.text().strip() or "/")
+        chain_shown = self.form.isRowVisible(self.rows["chain"])
+        chain, hop_secrets = self.chain.value() if chain_shown else ([], {})
         c = Connection(
             id=self._id, name=self.name.text().strip() or self.host.text().strip() or "Untitled", protocol=p.value,
             host=self.host.text().strip(), port=self.port.value(), username=self.user.text().strip(), auth=a.value,
             domain=self.domain.text().strip(), share=self.share.text().strip().strip("/"), path=path,
             key_file=self.key.text().strip() if a == Auth.KEY else "",
             tags=[t.strip() for t in self.tags.text().split(",") if t.strip()], favorite=self.fav.isChecked(),
-            options=opts)
+            options=opts, proxy_chain=chain)
         secrets = dict(self._secrets_all)
         sf = secret_field(p, a)
         if sf:
             secrets[sf[0]] = self.secret.text()
-        # drop secrets that don't belong to the chosen sign-in method
+        # keep the main sign-in secret plus every per-hop secret; drop anything else stale
         keep = {sf[0]} if sf else set()
+        keep |= set(hop_secrets)
         secrets = {k: v for k, v in secrets.items() if k in keep}
+        secrets.update(hop_secrets)
         return c, secrets
 
     def _accept(self):

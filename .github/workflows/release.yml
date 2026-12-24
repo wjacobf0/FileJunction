@@ -43,7 +43,7 @@ jobs:
       - name: Run tests
         continue-on-error: true        # report test results but never block a release on a flaky run
         run: |
-          pip install pytest pyftpdlib wsgidav cheroot "moto[server]"
+          pip install pytest pyftpdlib wsgidav cheroot "moto[server]" PySocks
           QT_QPA_PLATFORM=offscreen pytest -q
 
       - name: Build executable

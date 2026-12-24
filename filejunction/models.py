@@ -64,6 +64,58 @@ AUTH_BY_PROTOCOL = {
 }
 
 
+class HopType(str, Enum):
+    SSH = "ssh"            # SSH jump host (ProxyJump): tunnels via a direct-tcpip channel
+    SOCKS5 = "socks5"
+    SOCKS4 = "socks4"
+    HTTP = "http"          # HTTP CONNECT proxy
+
+    @property
+    def label(self) -> str:
+        return {"ssh": "SSH jump host", "socks5": "SOCKS5 proxy", "socks4": "SOCKS4 proxy",
+                "http": "HTTP CONNECT proxy"}[self.value]
+
+    @property
+    def is_ssh(self) -> bool:
+        return self is HopType.SSH
+
+    @property
+    def default_port(self) -> int:
+        return {"ssh": 22, "socks5": 1080, "socks4": 1080, "http": 8080}[self.value]
+
+
+@dataclass
+class ProxyHop:
+    """One hop in a proxy chain. SSH hops jump through a bastion; SOCKS/HTTP hops relay TCP.
+    The connection is built hop by hop, in list order, then on to the final target."""
+    type: str = HopType.SSH.value
+    host: str = ""
+    port: int = 0
+    username: str = ""
+    auth: str = Auth.KEY.value       # SSH hops only; SOCKS/HTTP use username + optional password
+    key_file: str = ""
+
+    @property
+    def hop_type(self) -> HopType:
+        return HopType(self.type)
+
+    @property
+    def effective_port(self) -> int:
+        return self.port or self.hop_type.default_port
+
+    def label(self) -> str:
+        who = f"{self.username}@" if self.username else ""
+        tag = {"ssh": "ssh", "socks5": "socks5", "socks4": "socks4", "http": "http"}[self.type]
+        return f"{tag}://{who}{self.host}:{self.effective_port}"
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ProxyHop":
+        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+
+
 @dataclass
 class Connection:
     name: str = ""
@@ -79,11 +131,16 @@ class Connection:
     tags: list[str] = field(default_factory=list)
     favorite: bool = False
     options: dict = field(default_factory=dict)   # e.g. {"tls": True, "region": "..", "endpoint": ".."}
+    proxy_chain: list = field(default_factory=list)   # ordered list of ProxyHop dicts
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
     @property
     def proto(self) -> Protocol:
         return Protocol(self.protocol)
+
+    @property
+    def hops(self) -> list[ProxyHop]:
+        return [ProxyHop.from_dict(h) for h in self.proxy_chain]
 
     @property
     def effective_port(self) -> int:

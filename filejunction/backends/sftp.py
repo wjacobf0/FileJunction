@@ -43,8 +43,10 @@ class _Policy(paramiko.MissingHostKeyPolicy):
         raise e
 
 
-def make_ssh_client(conn: Connection, secrets: dict, timeout: float = 15) -> paramiko.SSHClient:
-    """Shared by SFTP and any other feature that needs an SSH transport."""
+def make_ssh_client(conn, secrets: dict, timeout: float = 15, sock=None) -> paramiko.SSHClient:
+    """Shared by SFTP, the proxy chain and any other feature that needs an SSH transport.
+    `conn` is a Connection or a ProxyHop (both expose host/effective_port/username/auth/key_file).
+    `sock` is an already-open socket or channel to reach the host through (used for jump hosts)."""
     host, port = conn.host, conn.effective_port
     c = paramiko.SSHClient()
     try:
@@ -56,7 +58,7 @@ def make_ssh_client(conn: Connection, secrets: dict, timeout: float = 15) -> par
         c.load_host_keys(str(kh))
     c.set_missing_host_key_policy(_Policy(host, port))
     kw = dict(hostname=host, port=port, username=conn.username or None, timeout=timeout,
-              banner_timeout=timeout, auth_timeout=timeout)
+              banner_timeout=timeout, auth_timeout=timeout, sock=sock)
     auth = Auth(conn.auth)
     if auth == Auth.PASSWORD:
         kw.update(password=secrets.get("password", ""), look_for_keys=False, allow_agent=False)
@@ -85,9 +87,15 @@ class SFTPBackend(FileBackend):
         self.client = None
         self.sftp: paramiko.SFTPClient | None = None
         self.ident: tuple[int, set[int]] | None = None     # (uid, gids) of the signed-in user, if discoverable
+        self._chain_close = None
 
     def connect(self):
-        self.client = make_ssh_client(self.conn, self.secrets)
+        sock = None
+        if self.conn.proxy_chain:
+            from ..proxy import open_chain_socket
+            sock, self._chain_close = open_chain_socket(
+                self.conn.hops, self.secrets, self.conn.host, self.conn.effective_port)
+        self.client = make_ssh_client(self.conn, self.secrets, sock=sock)
         self.sftp = self.client.open_sftp()
         self.ident = self._discover_identity()
 
@@ -105,6 +113,11 @@ class SFTPBackend(FileBackend):
         for o in (self.sftp, self.client):
             try:
                 o and o.close()
+            except Exception:
+                pass
+        if self._chain_close:
+            try:
+                self._chain_close()
             except Exception:
                 pass
 

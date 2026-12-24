@@ -26,6 +26,13 @@ class WebDAVBackend(FileBackend):
         self.s = requests.Session()
         if Auth(conn.auth) == Auth.PASSWORD:
             self.s.auth = (conn.username, secrets.get("password", ""))
+        if conn.proxy_chain:
+            from ..proxy import socks_proxy_url
+            url = socks_proxy_url(conn.hops, secrets)
+            if not url:
+                raise BackendError("WebDAV supports only a single SOCKS5/SOCKS4/HTTP proxy, not SSH jump "
+                                   "chains. Put one proxy in the chain, or drop the chain.")
+            self.s.proxies = {"http": url, "https": url}
 
     def _url(self, path):
         full = posixpath.normpath(posixpath.join(self.root, path.lstrip("/")))

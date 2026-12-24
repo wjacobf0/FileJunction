@@ -16,6 +16,9 @@ class FTPBackend(FileBackend):
 
     def connect(self):
         c = self.conn
+        if c.proxy_chain:
+            raise BackendError("Proxy chains aren't supported for FTP/FTPS — its separate data "
+                               "connections can't be tunneled reliably. Use SFTP through the chain instead.")
         try:
             if c.protocol == "ftps":
                 f = ftplib.FTP_TLS(context=ssl.create_default_context(), timeout=20)
