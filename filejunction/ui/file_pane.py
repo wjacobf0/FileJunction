@@ -182,10 +182,13 @@ class FilePane(QWidget):
         self.view.verticalHeader().hide()
         self.view.verticalHeader().setDefaultSectionSize(24)
         h = self.view.horizontalHeader()
-        h.setSectionResizeMode(0, QHeaderView.Stretch)
-        h.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        for i in (2, 3, 4, 5):
-            h.setSectionResizeMode(i, QHeaderView.ResizeToContents)
+        # Every column is draggable; drag a divider to resize, or double-click a divider to fit contents.
+        h.setSectionResizeMode(QHeaderView.Interactive)
+        h.setStretchLastSection(False)
+        h.setMinimumSectionSize(40)
+        h.setCascadingSectionResizes(False)
+        h.setTextElideMode(Qt.ElideRight)      # long names show a trailing ellipsis rather than being clipped
+        self._columns_filled = False
         self.view.doubleClicked.connect(self._open_row)
         self.view.dropped.connect(self._on_drop)
         self.view.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -208,6 +211,26 @@ class FilePane(QWidget):
         lay.addWidget(self.stack_host, 1)
         self._set_badge("local")
         self.show_local()
+
+    # ---------- columns ----------
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        # Once, when the pane first has a real width, lay the columns out to fit: size the detail
+        # columns to their contents and give Name the rest. After that, the user's own drags stand.
+        if not self._columns_filled and self.view.viewport().width() > 80:
+            self._fit_columns()
+            self._columns_filled = True
+
+    def _fit_columns(self):
+        h = self.view.horizontalHeader()
+        self.view.resizeColumnsToContents()
+        others = sum(h.sectionSize(c) for c in range(1, self.model.columnCount()))
+        avail = self.view.viewport().width() - others - 2
+        h.resizeSection(0, max(120, avail))       # Name fills the remaining width (floor so it stays usable)
+
+    def autofit_columns(self):
+        """Re-fit every column (also reachable by double-clicking a header divider)."""
+        self._fit_columns()
 
     # ---------- focus tracking ----------
     def eventFilter(self, obj, ev):
@@ -461,6 +484,7 @@ class FilePane(QWidget):
         hid.setCheckable(True)
         hid.setChecked(self.model.show_hidden)
         hid.toggled.connect(self.model.set_hidden)
+        m.addAction("Fit columns to contents", self.autofit_columns)
         m.exec(self.view.viewport().mapToGlobal(pos))
 
 

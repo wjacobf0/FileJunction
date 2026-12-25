@@ -74,6 +74,10 @@ Transfers run in the queue at the bottom with a progress bar and a **Cancel** bu
 keep working while they run. Server-to-server copies work too — the data streams through
 FileJunction. Right-click for New folder, Rename (F2), Delete (Del) and Show hidden files.
 
+**Resize the columns** to give long file names more room: drag any header divider, or double-click a
+divider to fit that column to its contents. Right-click → *Fit columns to contents* re-balances them
+all. The Name column fills the pane by default.
+
 ### 3. See what you can read and edit
 
 Every file list has **Permissions**, **Owner** and **Access** columns. *Access* reads "Read · Edit",
