@@ -1,5 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
-# Build a single-file Linux executable:  pyinstaller FileJunction.spec
+# Build a single-file executable (Linux or Windows):  pyinstaller FileJunction.spec
+# Output: dist/FileJunction  (Linux)  or  dist/FileJunction.exe  (Windows).
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 datas, binaries, hiddenimports = [], [], []
@@ -24,7 +25,7 @@ a = Analysis(
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, a.binaries, a.datas, [],
-    name="FileJunction-x86_64",
+    name="FileJunction",            # PyInstaller appends .exe on Windows
     debug=False, strip=False, upx=False, console=False,
     disable_windowed_traceback=False,
 )

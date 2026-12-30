@@ -1,12 +1,12 @@
 # FileJunction
 
-A connection manager and dual-pane file browser for Linux — SFTP, SMB (password or NTLM hash),
-FTP/FTPS, WebDAV and S3, with SSH/RDP/VNC launchers, per-file permissions, and proxy chains.
+A connection manager and dual-pane file browser for Linux and Windows — SFTP, SMB (password or NTLM
+hash), FTP/FTPS, WebDAV and S3, with SSH/RDP/VNC launchers, per-file permissions, and proxy chains.
 
 ![FileJunction main window](docs/main-window.png)
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
-![Platform: Linux](https://img.shields.io/badge/Platform-Linux%20x86__64-blue.svg)
+![Platform: Linux | Windows](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-blue.svg)
 
 ## Features
 
@@ -20,26 +20,32 @@ FTP/FTPS, WebDAV and S3, with SSH/RDP/VNC launchers, per-file permissions, and p
 - **Permissions at a glance** — Permissions, Owner and Access columns for Linux and Windows servers,
   plus a live *Check my access*.
 - **Proxy chains** — route a connection through SSH jump hosts and/or a SOCKS5/SOCKS4/HTTP proxy.
-- **Secrets stay local** — passwords and hashes are kept in `~/.config/filejunction/`, never in the
-  connections file.
+- **Secrets stay local** — passwords and hashes are kept under `~/.config/filejunction/` (Linux) or
+  `%APPDATA%\filejunction\` (Windows), never in the connections file.
 
 ## Download
 
-Grab the prebuilt executable from the [latest release](https://github.com/wjacobf0/FileJunction/releases/latest):
+Grab the prebuilt executable for your platform from the
+[latest release](https://github.com/wjacobf0/FileJunction/releases/latest). Each is a single
+self-contained file — no Python needed.
+
+**Linux** (`FileJunction-linux-x86_64`):
 
 ```sh
-chmod +x FileJunction-x86_64
-./FileJunction-x86_64
+chmod +x FileJunction-linux-x86_64
+./FileJunction-linux-x86_64
 ```
 
-It's a single self-contained file for Linux x86_64 — no Python needed. If it won't start with a
-`Could not load the Qt platform plugin "xcb"` error, install one system library:
+If it won't start with a `Could not load the Qt platform plugin "xcb"` error, install one system
+library: `sudo apt install libxcb-cursor0` (Debian/Ubuntu), `sudo dnf install xcb-util-cursor`
+(Fedora), or `sudo pacman -S xcb-util-cursor` (Arch).
 
-```sh
-sudo apt install libxcb-cursor0        # Debian/Ubuntu
-sudo dnf install xcb-util-cursor       # Fedora
-sudo pacman -S xcb-util-cursor         # Arch
-```
+**Windows** (`FileJunction-windows-x86_64.exe`):
+
+Download and double-click it. The binary isn't code-signed, so Windows SmartScreen may show
+"Windows protected your PC" — click **More info → Run anyway**. Windows 10/11 x64.
+
+Verify a download against its `.sha256` file if you like.
 
 ## How to use
 
@@ -125,12 +131,14 @@ SOCKS proxy).
 
 ## Where your data is stored
 
-Connection metadata lives in `~/.config/filejunction/connections.json`. Saved passwords, NTLM
-hashes, key passphrases and per-hop secrets are kept **separately** in
-`~/.config/filejunction/secrets.json` (plain text, file mode `0600`). Neither file is ever written
-to the project or a release.
+Connection metadata lives in `connections.json` and secrets (passwords, NTLM hashes, key
+passphrases and per-hop secrets) in a separate `secrets.json`, under
+`~/.config/filejunction/` on Linux and `%APPDATA%\filejunction\` on Windows. Secrets are plain
+text (file mode `0600` on Linux). Neither file is ever written to the project or a release.
 
 ## Run from source
+
+Works on Linux and Windows (Python 3.10+):
 
 ```sh
 pip install -e .
@@ -139,25 +147,41 @@ filejunction            # or: python -m filejunction
 
 ## Build your own executable
 
-This produces a binary matching your exact system, the surest way to avoid library mismatches:
+This produces a binary matching your exact system, the surest way to avoid library mismatches. Run
+it on the OS you want to target — PyInstaller builds for the platform it runs on:
 
 ```sh
 pip install -e . pyinstaller
 pyinstaller --clean --noconfirm FileJunction.spec
-./dist/FileJunction-x86_64
+# Linux:   ./dist/FileJunction
+# Windows: dist\FileJunction.exe
 ```
+
+## Platform notes
+
+Everything works on both Linux and Windows. A few things differ:
+
+- **Permissions columns** — Linux shows the Unix mode, owner and group; on Windows (and Windows SMB
+  shares) the owner/group columns are blank and *Access* comes from the file attributes. *Check my
+  access* works on both.
+- **Launchers** — SSH opens in your terminal (Windows Terminal or a console on Windows; the system
+  terminal on Linux). RDP uses `mstsc` on Windows and FreeRDP/Remmina on Linux. VNC needs an
+  installed viewer on either (TigerVNC/TightVNC/UltraVNC on Windows).
 
 ## Develop
 
 ```sh
 pip install pytest pyftpdlib wsgidav cheroot "moto[server]" PySocks
-pytest                   # 41 tests, each against a real in-process server
+pytest                   # 48 tests, each against a real in-process server
 ```
+
+The test suite's in-process servers are Unix-oriented, so the full suite runs on Linux; the Windows
+build job just compiles the executable.
 
 ## Releases
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds a self-contained executable on
-Ubuntu and attaches it to a GitHub Release:
+Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds self-contained executables for
+**Linux and Windows** and attaches both to a GitHub Release:
 
 ```sh
 git tag v0.2.0 && git push origin v0.2.0

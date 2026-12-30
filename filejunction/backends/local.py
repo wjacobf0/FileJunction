@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import functools
-import grp
 import os
-import pwd
 import shutil
 import stat
+
+try:                                  # POSIX-only; absent on Windows
+    import grp
+    import pwd
+except ImportError:                   # pragma: no cover - exercised only on Windows
+    grp = pwd = None
 
 from ..models import Entry
 from .base import FileBackend, chunked_copy, sort_entries
@@ -13,6 +17,8 @@ from .base import FileBackend, chunked_copy, sort_entries
 
 @functools.lru_cache(maxsize=256)
 def _user(uid):
+    if pwd is None:                   # Windows: no user database, uid is always 0
+        return ""
     try:
         return pwd.getpwuid(uid).pw_name
     except KeyError:
@@ -21,6 +27,8 @@ def _user(uid):
 
 @functools.lru_cache(maxsize=256)
 def _group(gid):
+    if grp is None:
+        return ""
     try:
         return grp.getgrgid(gid).gr_name
     except KeyError:

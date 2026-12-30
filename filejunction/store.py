@@ -1,8 +1,9 @@
 """Persistent connection list + secret storage.
 
 Connection metadata lives in connections.json and secrets (passwords, NTLM hashes, key
-passphrases, S3 secret keys) in a separate secrets.json, both under $XDG_CONFIG_HOME/filejunction.
-Both files are created with owner-only permissions (0600). Secrets are stored as plain text.
+passphrases, S3 secret keys) in a separate secrets.json. On Linux/macOS they go under
+$XDG_CONFIG_HOME (or ~/.config); on Windows under %APPDATA%. Both files are created with
+owner-only permissions (0600 on POSIX; chmod is a no-op on Windows). Secrets are plain text.
 """
 from __future__ import annotations
 
@@ -24,7 +25,10 @@ def is_secret_key(k: str) -> bool:
 
 
 def config_dir() -> Path:
-    base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    if os.name == "nt":
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
     d = base / "filejunction"
     d.mkdir(parents=True, exist_ok=True)
     return d
